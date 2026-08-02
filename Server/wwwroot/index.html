@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket Diagnostics Server</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0d1117; color: #c9d1d9; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        h1 { color: #58a6ff; margin-bottom: 5px; font-size: 1.6em; }
+        .subtitle { color: #8b949e; margin-bottom: 20px; font-size: 0.9em; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+        .card { background: #161b22; border-radius: 8px; padding: 18px; border: 1px solid #30363d; }
+        .card h2 { color: #58a6ff; font-size: 1.1em; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+        .full-width { grid-column: 1 / -1; }
+        input, button, select { padding: 8px 14px; border-radius: 6px; border: 1px solid #30363d; background: #21262d; color: #c9d1d9; font-size: 13px; }
+        input { width: 100%; margin-bottom: 8px; }
+        button { cursor: pointer; background: #238636; color: #fff; font-weight: 600; border: none; margin-right: 4px; margin-bottom: 4px; transition: background 0.15s; }
+        button:hover { background: #2ea043; }
+        button.secondary { background: #30363d; }
+        button.secondary:hover { background: #484f58; }
+        button.danger { background: #da3633; }
+        button.danger:hover { background: #f85149; }
+        button.warn { background: #9e6a03; }
+        button.warn:hover { background: #bb8009; }
+        select { margin-right: 4px; }
+        .status { padding: 4px 10px; border-radius: 12px; display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .status.connected { background: #238636; color: #fff; }
+        .status.disconnected { background: #da3633; color: #fff; }
+        .status.connecting { background: #9e6a03; color: #fff; }
+        .log-entry { padding: 6px 10px; margin: 3px 0; border-left: 3px solid #30363d; background: #0d1117; font-family: 'Cascadia Code', 'Consolas', monospace; font-size: 12px; border-radius: 0 4px 4px 0; }
+        .log-entry.INFO { border-left-color: #58a6ff; }
+        .log-entry.ERROR { border-left-color: #f85149; }
+        .log-entry.WARN { border-left-color: #d29922; }
+        .log-entry.DEBUG { border-left-color: #484f58; }
+        .log-entry .ts { color: #484f58; margin-right: 8px; }
+        .log-entry .type { color: #58a6ff; margin-right: 8px; font-weight: 600; }
+        .result-box { background: #0d1117; padding: 12px; border-radius: 6px; margin-top: 10px; max-height: 350px; overflow-y: auto; border: 1px solid #30363d; }
+        .metric { display: inline-block; margin: 6px; padding: 12px 18px; background: #0d1117; border-radius: 6px; min-width: 120px; text-align: center; border: 1px solid #30363d; }
+        .metric-value { font-size: 22px; font-weight: 700; color: #58a6ff; }
+        .metric-label { font-size: 11px; color: #8b949e; margin-top: 4px; }
+        pre { background: #0d1117; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; border: 1px solid #30363d; }
+        .issue { padding: 8px 12px; margin: 4px 0; background: #da3633; color: #fff; border-radius: 6px; font-size: 13px; }
+        .ok { padding: 8px 12px; background: #238636; color: #fff; border-radius: 6px; font-size: 13px; }
+        .mode-badge { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 700; background: #238636; color: #fff; }
+        .mode-badge.warn { background: #9e6a03; }
+        .mode-badge.danger { background: #da3633; }
+        .toolbar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WebSocket Diagnostic Server</h1>
+        <div class="subtitle">Server v2.0 — Interactive diagnostic console</div>
+
+        <div class="grid">
+            <!-- Simulation Control -->
+            <div class="card">
+                <h2>Simulation Control</h2>
+                <div>Current mode: <span id="currentMode" class="mode-badge">Loading...</span></div>
+                <div style="margin-top: 12px;">
+                    <select id="modeSelect">
+                        <option value="Normal">Normal (echo)</option>
+                        <option value="RejectConnection">Reject Connection (503)</option>
+                        <option value="DelayedHandshake">Delayed Handshake (5s)</option>
+                        <option value="DropAfterHandshake">Drop After Handshake</option>
+                        <option value="IntermittentErrors">Intermittent Errors (33%)</option>
+                        <option value="SlowResponse">Slow Response (3s delay)</option>
+                    </select>
+                    <button onclick="setSimulationMode()" class="warn">Set Mode</button>
+                </div>
+                <div style="margin-top: 12px;">
+                    <button onclick="testSimulation()" class="secondary">Test /ws/simulate</button>
+                </div>
+            </div>
+
+            <!-- Connection Test -->
+            <div class="card">
+                <h2>Connection Test</h2>
+                <input type="text" id="wsUrl" placeholder="WebSocket URL" value="ws://localhost:5000/ws/echo">
+                <div class="toolbar">
+                    <button onclick="testConnection()">Connect</button>
+                    <button onclick="testEcho()" class="secondary">Echo</button>
+                    <button onclick="testBinary()" class="secondary">Binary</button>
+                    <button onclick="runQuickTest()" class="secondary">Quick Test</button>
+                    <button class="danger" onclick="disconnect()">Disconnect</button>
+                </div>
+                <div style="margin-top: 8px;">
+                    Status: <span id="connectionStatus" class="status disconnected">Disconnected</span>
+                </div>
+                <div id="connectionMetrics" style="margin-top: 10px;"></div>
+            </div>
+
+            <!-- Server Health -->
+            <div class="card">
+                <h2>Server Health</h2>
+                <button onclick="checkHealth()">Refresh</button>
+                <div id="healthInfo" class="result-box" style="margin-top: 10px;"></div>
+            </div>
+
+            <!-- Configuration -->
+            <div class="card">
+                <h2>Configuration & Network</h2>
+                <div class="toolbar">
+                    <button onclick="validateConfig()">Validate Config</button>
+                    <button onclick="checkNetwork()" class="secondary">Network Check</button>
+                    <button onclick="getConnectionStats()" class="secondary">Connection Stats</button>
+                </div>
+                <div id="configResults" class="result-box" style="margin-top: 10px;"></div>
+            </div>
+
+            <!-- Diagnostic Logs -->
+            <div class="card full-width">
+                <h2>Diagnostic Logs</h2>
+                <div class="toolbar">
+                    <button onclick="refreshLogs()">Refresh</button>
+                    <button onclick="clearLogs()" class="danger">Clear</button>
+                    <button onclick="startAutoRefresh()" class="secondary">Auto-Refresh (3s)</button>
+                    <button onclick="stopAutoRefresh()" class="secondary">Stop</button>
+                    <select id="logFilter" onchange="refreshLogs()">
+                        <option value="">All Levels</option>
+                        <option value="INFO">INFO</option>
+                        <option value="WARN">WARN</option>
+                        <option value="ERROR">ERROR</option>
+                        <option value="DEBUG">DEBUG</option>
+                    </select>
+                </div>
+                <div id="logContainer" class="result-box"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        let autoRefreshInterval = null;
+        let connectionStartTime = null;
+        let messageCount = 0;
+
+        function updateStatus(status, text) {
+            const el = document.getElementById('connectionStatus');
+            el.className = 'status ' + status;
+            el.textContent = text;
+        }
+
+        function modeBadgeClass(mode) {
+            if (mode === 'Normal') return '';
+            if (mode === 'SlowResponse' || mode === 'DelayedHandshake') return 'warn';
+            return 'danger';
+        }
+
+        async function loadCurrentMode() {
+            try {
+                const r = await fetch('/api/simulation/mode');
+                const d = await r.json();
+                const el = document.getElementById('currentMode');
+                el.textContent = d.CurrentMode;
+                el.className = 'mode-badge ' + modeBadgeClass(d.CurrentMode);
+                document.getElementById('modeSelect').value = d.CurrentMode;
+            } catch (e) { console.error(e); }
+        }
+
+        async function setSimulationMode() {
+            const mode = document.getElementById('modeSelect').value;
+            try {
+                const r = await fetch(`/api/simulation/mode/${mode}`, { method: 'POST' });
+                const d = await r.json();
+                await loadCurrentMode();
+                refreshLogs();
+            } catch (e) { alert('Failed: ' + e.message); }
+        }
+
+        async function checkHealth() {
+            try {
+                const r = await fetch('/health');
+                const d = await r.json();
+                document.getElementById('healthInfo').innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+            } catch (e) {
+                document.getElementById('healthInfo').innerHTML = `<div class="issue">Error: ${e.message}</div>`;
+            }
+        }
+
+        async function testConnection() {
+            const url = document.getElementById('wsUrl').value;
+            if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+
+            updateStatus('connecting', 'Connecting...');
+            connectionStartTime = Date.now();
+            messageCount = 0;
+
+            try {
+                ws = new WebSocket(url);
+                ws.onopen = () => {
+                    updateStatus('connected', 'Connected');
+                    updateMetrics();
+                };
+                ws.onmessage = () => { messageCount++; updateMetrics(); };
+                ws.onerror = () => updateStatus('disconnected', 'Error');
+                ws.onclose = (e) => updateStatus('disconnected', `Closed (${e.code})`);
+            } catch (e) {
+                updateStatus('disconnected', 'Failed');
+            }
+        }
+
+        function testEcho() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return alert('Not connected');
+            ws.send(`Echo test ${Date.now()}`);
+        }
+
+        function testBinary() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return alert('Not connected');
+            const buf = new ArrayBuffer(1024);
+            new Uint8Array(buf).forEach((_, i) => i % 256);
+            ws.send(buf);
+        }
+
+        async function runQuickTest() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return alert('Connect first');
+            const sizes = [100, 1024, 4096];
+            for (const s of sizes) {
+                ws.send('X'.repeat(s));
+                await new Promise(r => setTimeout(r, 200));
+            }
+        }
+
+        function disconnect() { if (ws) { ws.close(); ws = null; } }
+
+        function updateMetrics() {
+            const elapsed = connectionStartTime ? ((Date.now() - connectionStartTime) / 1000).toFixed(1) : 0;
+            document.getElementById('connectionMetrics').innerHTML = `
+                <div class="metric"><div class="metric-value">${elapsed}s</div><div class="metric-label">Uptime</div></div>
+                <div class="metric"><div class="metric-value">${messageCount}</div><div class="metric-label">Messages</div></div>`;
+        }
+
+        async function validateConfig() {
+            try {
+                const r = await fetch('/api/config/validate');
+                const d = await r.json();
+                let html = d.Valid ? '<div class="ok">Configuration is valid</div>' :
+                    d.Issues.map(i => `<div class="issue">${i}</div>`).join('');
+                html += `<pre>${JSON.stringify(d.Config, null, 2)}</pre>`;
+                document.getElementById('configResults').innerHTML = html;
+            } catch (e) { document.getElementById('configResults').innerHTML = `<div class="issue">${e.message}</div>`; }
+        }
+
+        async function checkNetwork() {
+            try {
+                const r = await fetch('/api/network/check');
+                const d = await r.json();
+                document.getElementById('configResults').innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+            } catch (e) { document.getElementById('configResults').innerHTML = `<div class="issue">${e.message}</div>`; }
+        }
+
+        async function getConnectionStats() {
+            try {
+                const r = await fetch('/api/connections/stats');
+                const d = await r.json();
+                document.getElementById('configResults').innerHTML = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+            } catch (e) { document.getElementById('configResults').innerHTML = `<div class="issue">${e.message}</div>`; }
+        }
+
+        async function testSimulation() {
+            document.getElementById('wsUrl').value = 'ws://localhost:5000/ws/simulate';
+            await testConnection();
+        }
+
+        async function refreshLogs() {
+            try {
+                const filter = document.getElementById('logFilter').value;
+                let url = '/api/logs?last=100';
+                if (filter) url += `&level=${filter}`;
+                const r = await fetch(url);
+                const d = await r.json();
+                document.getElementById('logContainer').innerHTML = d.Logs.length ?
+                    d.Logs.map(l => `<div class="log-entry ${l.Level}"><span class="ts">${new Date(l.Timestamp).toLocaleTimeString()}</span><span class="type">[${l.Type}]</span>${l.Message}${l.ConnectionId ? ` <span style="color:#484f58">(${l.ConnectionId})</span>` : ''}</div>`).join('') :
+                    '<div style="color:#484f58">No logs</div>';
+            } catch (e) { document.getElementById('logContainer').innerHTML = `<div class="issue">${e.message}</div>`; }
+        }
+
+        async function clearLogs() { await fetch('/api/logs/clear', { method: 'POST' }); refreshLogs(); }
+        function startAutoRefresh() { stopAutoRefresh(); autoRefreshInterval = setInterval(refreshLogs, 3000); }
+        function stopAutoRefresh() { if (autoRefreshInterval) { clearInterval(autoRefreshInterval); autoRefreshInterval = null; } }
+
+        // Init
+        loadCurrentMode();
+        checkHealth();
+        refreshLogs();
+    </script>
+</body>
+</html>

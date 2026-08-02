@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/Client/">
+    <Project Path="Client/WebSocketDiagnosticClient.csproj" />
+  </Folder>
+  <Folder Name="/Server/">
+    <Project Path="Server/WebSocketDiagnostics.csproj" />
+  </Folder>
+</Solution>
